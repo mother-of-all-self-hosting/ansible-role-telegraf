@@ -83,6 +83,9 @@
     mode: "0644"
   register: telegraf_systemd_service_result
 
+- name: Determine whether Telegraf container is stale
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/util/determine_container_staleness.yml"
+
 - name: Determine whether Telegraf needs a restart
   ansible.builtin.set_fact:
     telegraf_restart_necessary: >-
@@ -94,4 +97,5 @@
         or telegraf_network_creation_result_ansible_module.changed | default(false)
         or telegraf_network_creation_result_command.changed | default(false)
         or telegraf_systemd_service_result.changed | default(false)
+        or telegraf_container_stale | bool
       }}
