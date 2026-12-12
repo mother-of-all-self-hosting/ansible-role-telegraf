@@ -43,11 +43,15 @@ pip3 install -r ./molecule/requirements.txt
 
 ## Scenarios
 
-There are two testing scenarios available. Both of them go beyond "the systemd service is active", because a Telegraf which cannot use its configuration exits at startup and the `Restart=always` unit merely restart-loops around it. Each scenario hands Telegraf a configuration carrying markers which could not have come from anywhere else, and then waits for metrics carrying those markers to reach the journal — the systemd unit runs `docker start --attach`, so whatever the container writes to stdout is observable there.
+Currently these testing scenarios are available:
 
 ### `default`
 
 Tests a Telegraf configured with a local configuration file, rendered by the role from `telegraf_configuration` and mounted into the container.
+
+### `default-stale-container`
+
+Tests that Telegraf is still considered to need a restart when its configuration changed, but the service was not restarted afterwards (e.g. because a previous run failed midway).
 
 ### `config-link`
 
