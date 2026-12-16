@@ -18,6 +18,8 @@ telegraf_data_path: "{{ telegraf_base_path }}/data"
 # renovate: datasource=docker depName=library/telegraf versioning=semver
 telegraf_version: 1.41.0
 
+telegraf_architecture: amd64
+
 telegraf_uid: ""
 telegraf_gid: ""
 
