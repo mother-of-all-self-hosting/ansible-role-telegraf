@@ -1,0 +1,99 @@
+# SPDX-FileCopyrightText: 2026 Slavi Pantaleev
+# SPDX-FileCopyrightText: 2026 spatterlight
+# SPDX-FileCopyrightText: 2026 Suguru Hirahara
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+---
+dependency:
+  name: galaxy
+  options:
+    requirements-file: requirements.yml
+    force: true
+driver:
+  name: docker
+platforms:
+  - name: telegraf-${MOLECULE_DISTRO:-ubuntu2604}-default
+    image: "geerlingguy/docker-${MOLECULE_DISTRO:-ubuntu2604}-ansible:latest"
+    command: ${MOLECULE_DOCKER_COMMAND:-""}
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+      # Docker inside the instance stores images via containerd. Its storage
+      # cannot use overlay on top of the instance's own overlay filesystem, so a
+      # volume puts it on a real filesystem.
+      - /var/lib/containerd
+    # Remove volumes along with the instance, so that local runs do not leave
+    # gigabytes behind.
+    keep_volumes: false
+    cgroupns_mode: host
+    privileged: true
+    pre_build_image: true
+provisioner:
+  name: ansible
+  playbooks:
+    prepare: ../default/prepare.yml
+    converge: ../default/converge.yml
+  config_options:
+    defaults:
+      callback_result_format: yaml
+  inventory:
+    group_vars:
+      all:
+        # Helper variables
+        telegraf_debug_service_enabled: false
+        telegraf_restarts_check_enabled: true
+
+        # The scenario-specific hostname that this scenario's `[agent]` section pins.
+        # It travels with every metric as the `host` tag, so a container left over
+        # from another scenario cannot make this scenario's assertions pass.
+        telegraf_molecule_agent_hostname: molecule-telegraf-default
+
+        # A metric name which does not exist in Telegraf's stock sample configuration,
+        # so finding it proves the configuration the role rendered is the one loaded.
+        telegraf_molecule_metric_name: molecule_probe_default
+
+        # A value that can only reach the running Telegraf process through the
+        # environment file the role renders. It is referenced from the configuration
+        # as an environment variable, and an unresolved reference is passed through to
+        # the output literally rather than failing, which is what makes an assertion
+        # on it capable of failing.
+        telegraf_molecule_env_marker: molecule-env-marker-default
+
+        # Variables for Telegraf
+        telegraf_uid: 1000
+        telegraf_gid: 1000
+
+        # Exercises the role's escape hatch for extra environment variables;
+        # verify.yml asserts that this value reaches the metrics Telegraf emits.
+        telegraf_environment_variables_additional_variables: |
+          MOLECULE_ENV_MARKER={{ telegraf_molecule_env_marker }}
+
+        # Molecule interpolates this file itself before Ansible ever sees it, so every
+        # dollar sign here - in comments too - has to be written doubled. `$${...}`
+        # below is what reaches Ansible, and Telegraf, as a single-dollar reference.
+        #
+        # `outputs.file` writing to stdout is what makes this scenario observable:
+        # the systemd unit runs `docker start --attach`, so whatever the container
+        # prints ends up in the journal under the `telegraf` unit.
+        telegraf_configuration: |
+          [global_tags]
+            molecule_env_marker = "$${MOLECULE_ENV_MARKER}"
+
+          [agent]
+            interval = "5s"
+            flush_interval = "5s"
+            hostname = "{{ telegraf_molecule_agent_hostname }}"
+            omit_hostname = false
+
+          [[inputs.mem]]
+            name_override = "{{ telegraf_molecule_metric_name }}"
+            fieldinclude = ["used_percent"]
+
+          [[outputs.file]]
+            files = ["stdout"]
+            data_format = "influx"
+  env:
+    # Workaround for https://github.com/ansible/molecule/issues/4391
+    ANSIBLE_ROLES_PATH: ${MOLECULE_PROJECT_DIRECTORY}/..:/.ansible/roles:/usr/share/ansible/roles:/etc/ansible/roles:~/.ansible/roles
+verifier:
+  name: ansible
